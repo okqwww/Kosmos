@@ -106,6 +106,9 @@ def run_research(
     # Initialize research
     try:
         from kosmos.agents.research_director import ResearchDirectorAgent
+        from kosmos.agents.hypothesis_generator import HypothesisGeneratorAgent
+        from kosmos.agents.experiment_designer import ExperimentDesignerAgent
+        from kosmos.agents.registry import get_registry
         from kosmos.config import get_config
 
         # Get configuration
@@ -146,12 +149,45 @@ def run_research(
             "enable_cache": cache_enabled,
         }
 
+        # Create agent registry (reset to clear any stale state)
+        registry = get_registry(reset=True)
+
         # Create research director
         director = ResearchDirectorAgent(
             research_question=question,
             domain=domain,
             config=flat_config
         )
+
+        # Create sub-agents
+        hypothesis_generator = HypothesisGeneratorAgent(
+            agent_id="hypothesis_generator",
+            config={
+                "num_hypotheses": 3,
+                "use_literature_context": True,
+                "max_papers_context": 10
+            }
+        )
+
+        experiment_designer = ExperimentDesignerAgent(
+            agent_id="experiment_designer",
+            config={}
+        )
+
+        # Register all agents with registry (sets up message routing)
+        registry.register(director)
+        registry.register(hypothesis_generator)
+        registry.register(experiment_designer)
+
+        # Register agent IDs with director so it knows where to send messages
+        director.register_agent("HypothesisGeneratorAgent", "hypothesis_generator")
+        director.register_agent("ExperimentDesignerAgent", "experiment_designer")
+
+        # Start sub-agents
+        hypothesis_generator.start()
+        experiment_designer.start()
+
+        logger.info(f"Registered {len(registry)} agents: {registry.list_agent_types()}")
 
         # Run research with live progress
         results = run_with_progress(director, question, max_iterations)

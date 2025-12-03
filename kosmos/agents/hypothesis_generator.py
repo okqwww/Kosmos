@@ -101,9 +101,10 @@ class HypothesisGeneratorAgent(BaseAgent):
         self.status = AgentStatus.WORKING
 
         try:
-            task_type = message.content.get("task_type")
+            # Support both "task_type" and "action" fields for compatibility
+            task_type = message.content.get("task_type") or message.content.get("action")
 
-            if task_type == "generate_hypotheses":
+            if task_type in ("generate_hypotheses", "generate"):
                 research_question = message.content.get("research_question")
                 num_hypotheses = message.content.get("num_hypotheses", self.num_hypotheses)
                 domain = message.content.get("domain")
@@ -118,8 +119,13 @@ class HypothesisGeneratorAgent(BaseAgent):
                     type=MessageType.RESPONSE,
                     from_agent=self.agent_id,
                     to_agent=message.from_agent,
-                    content={"response": model_to_dict(response)},
-                    correlation_id=message.correlation_id
+                    content={
+                        "response": model_to_dict(response),
+                        "hypothesis_ids": [h.id for h in response.hypotheses],
+                        "count": len(response.hypotheses)
+                    },
+                    correlation_id=message.correlation_id,
+                    metadata={"agent_type": "HypothesisGeneratorAgent"}
                 )
 
             else:

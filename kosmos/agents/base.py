@@ -304,12 +304,79 @@ class BaseAgent:
         """
         Process incoming message.
 
-        Subclasses should override this to implement message handling logic.
+        Default implementation routes REQUEST messages to execute() and sends back responses.
+        Subclasses can override this for custom message handling logic.
 
         Args:
             message: Message to process
         """
-        logger.warning(f"Agent {self.agent_id} received message but process_message() not implemented")
+        # Only handle REQUEST messages by default
+        if message.type != MessageType.REQUEST:
+            logger.debug(f"Agent {self.agent_id} received non-REQUEST message: {message.type}")
+            return
+
+        # Check if execute() is implemented (not the base class version)
+        if type(self).execute is BaseAgent.execute:
+            logger.warning(f"Agent {self.agent_id} received REQUEST but execute() not implemented")
+            return
+
+        try:
+            self.status = AgentStatus.WORKING
+            logger.info(f"Agent {self.agent_id} processing REQUEST: {message.content.get('task_type', 'unknown')}")
+
+            # Try to call execute() - handle both signatures
+            # New signature: execute(message: AgentMessage) -> AgentMessage
+            # Old signature: execute(task: Dict) -> Dict
+            import inspect
+            sig = inspect.signature(self.execute)
+            params = list(sig.parameters.values())
+
+            if params and params[0].annotation == AgentMessage:
+                # New signature: execute(message: AgentMessage) -> AgentMessage
+                result = self.execute(message)
+
+                if isinstance(result, AgentMessage):
+                    # Send the response back
+                    if self._message_router is not None:
+                        self._message_router(result)
+                        logger.debug(f"Agent {self.agent_id} sent response to {result.to_agent}")
+                else:
+                    logger.warning(f"Agent {self.agent_id} execute() returned non-AgentMessage: {type(result)}")
+            else:
+                # Old signature: execute(task: Dict) -> Dict
+                result = self.execute(message.content)
+
+                # Wrap result in AgentMessage and send back
+                response = AgentMessage(
+                    type=MessageType.RESPONSE,
+                    from_agent=self.agent_id,
+                    to_agent=message.from_agent,
+                    content={"result": result},
+                    correlation_id=message.id
+                )
+                if self._message_router is not None:
+                    self._message_router(response)
+                    logger.debug(f"Agent {self.agent_id} sent response to {response.to_agent}")
+
+            self.tasks_completed += 1
+
+        except Exception as e:
+            logger.error(f"Agent {self.agent_id} error in execute(): {e}", exc_info=True)
+            self.errors_encountered += 1
+
+            # Send error response
+            error_response = AgentMessage(
+                type=MessageType.ERROR,
+                from_agent=self.agent_id,
+                to_agent=message.from_agent,
+                content={"error": str(e)},
+                correlation_id=message.id
+            )
+            if self._message_router is not None:
+                self._message_router(error_response)
+
+        finally:
+            self.status = AgentStatus.IDLE
 
     def register_message_handler(self, message_type: str, handler: Callable):
         """

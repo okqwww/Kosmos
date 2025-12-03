@@ -119,9 +119,10 @@ class ExperimentDesignerAgent(BaseAgent):
         self.status = AgentStatus.WORKING
 
         try:
-            task_type = message.content.get("task_type")
+            # Support both "task_type" and "action" fields for compatibility
+            task_type = message.content.get("task_type") or message.content.get("action")
 
-            if task_type == "design_experiment":
+            if task_type in ("design_experiment",):
                 hypothesis_id = message.content.get("hypothesis_id")
                 hypothesis = message.content.get("hypothesis")
                 preferred_type = message.content.get("preferred_experiment_type")
@@ -136,12 +137,19 @@ class ExperimentDesignerAgent(BaseAgent):
                     max_duration_days=max_duration
                 )
 
+                protocol_id = response.protocol.id if response.protocol else None
+
                 return AgentMessage(
                     type=MessageType.RESPONSE,
                     from_agent=self.agent_id,
                     to_agent=message.from_agent,
-                    content={"response": model_to_dict(response)},
-                    correlation_id=message.correlation_id
+                    content={
+                        "response": model_to_dict(response),
+                        "protocol_id": protocol_id,
+                        "hypothesis_id": hypothesis_id
+                    },
+                    correlation_id=message.correlation_id,
+                    metadata={"agent_type": "ExperimentDesignerAgent"}
                 )
 
             else:
